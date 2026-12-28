@@ -1,0 +1,33 @@
+# only what the site uses; source pictures and the old static page stay on this computer
+/*
+!/.gitignore
+!/app/
+!/components/
+!/data/
+!/lib/
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/next.config.ts
+!/vercel.json
+# only the pictures the app uses; the other source files in public stay on this computer
+!/public/
+/public/*
+!/public/fonts/
+!/public/music/
+!/public/orn/
+!/public/romantic-ride.webp
+!/public/lotus-left.webp
+!/public/lotus-right.webp
+!/public/petal*.webp
+!/public/tile-*.webp
+!/public/frame/
+/public/frame/lotus-frame.webp
+!/public/new/
+/public/new/*
+!/public/new/boat-couple.webp
+!/public/new/lake-a.webp
+!/public/new/lake-b.webp
+!/public/new/lotus-ride.mp4
+!/public/new/ride-first.webp
+!/public/new/sunset-procession.webp
