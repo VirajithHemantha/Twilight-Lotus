@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-const SPRITES = [0, 1, 3, 4, 5, 6, 7].map((n) => `/journey/petal-${n}.png`);
+const SPRITES = [0, 1, 3, 4, 5, 6, 7].map((n) => `/journey/petal-${n}.webp`);
 
 /** Gently falling petals across the screen (pure CSS animation). */
 export function Petals({ count = 14, burst = false }: { count?: number; burst?: boolean }) {

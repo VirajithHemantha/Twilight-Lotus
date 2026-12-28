@@ -22,7 +22,8 @@ export function programmeSpot(m: WorldModel, k: number) {
   return { y, right };
 }
 
-export function Scenery({ m, eagerPlates = 2 }: { m: WorldModel; eagerPlates?: number }) {
+/** `all`: the first scene is in, so fetch the rest of the road ahead of the car. */
+export function Scenery({ m, all }: { m: WorldModel; all: boolean }) {
   const { W, tops, heights, lefts, pw } = m;
   const box = (id: string, yf: number, xf: number, wf: number, hf: number): CSSProperties => {
     const i = plateIndex(id);
@@ -41,14 +42,14 @@ export function Scenery({ m, eagerPlates = 2 }: { m: WorldModel; eagerPlates?: n
         <div className="sky-sun" />
       </div>
 
+      {/* The soft seams between plates are baked into the images' transparency */}
       {PLATES.map((p, i) => (
         <img
           key={p.id}
           className="plate"
-          src={p.src}
+          src={all || i < 2 ? p.src : undefined}
           alt=""
           draggable={false}
-          loading={i < eagerPlates ? 'eager' : 'lazy'}
           decoding="async"
           style={{
             top: tops[i],
@@ -56,14 +57,6 @@ export function Scenery({ m, eagerPlates = 2 }: { m: WorldModel; eagerPlates?: n
             width: pw,
             height: heights[i],
             zIndex: i + 1,
-            ...(i > 0 && {
-              WebkitMaskImage: `linear-gradient(to bottom, #000 calc(100% - ${ov}px), transparent)`,
-              maskImage: `linear-gradient(to bottom, #000 calc(100% - ${ov}px), transparent)`,
-            }),
-            ...(i === PLATES.length - 1 && {
-              WebkitMaskImage: `linear-gradient(to bottom, transparent, #000 ${W * 0.25}px, #000 calc(100% - ${ov}px), transparent)`,
-              maskImage: `linear-gradient(to bottom, transparent, #000 ${W * 0.25}px, #000 calc(100% - ${ov}px), transparent)`,
-            }),
           }}
         />
       ))}
@@ -154,7 +147,7 @@ export function Scenery({ m, eagerPlates = 2 }: { m: WorldModel; eagerPlates?: n
 
         {/* ---------- The Grand Arrival ---------- */}
         <div className="fountain big" style={{ ...box('hotel', 0.27, 0.34, 0.24, 0), height: pw * 0.24 }} />
-        <img className="welcome-flowers" src="/journey/garland-1.png" alt="" loading="lazy" style={{ ...box('hotel', 0.245, 0.55, 0.4, 0), height: 'auto' }} />
+        <img className="welcome-flowers" src="/journey/garland-1.webp" alt="" loading="lazy" style={{ ...box('hotel', 0.245, 0.55, 0.4, 0), height: 'auto' }} />
         <div className="porch-glow" style={box('hotel', 0.06, 0.45, 0.55, 0.2)} />
       </div>
     </>

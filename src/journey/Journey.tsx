@@ -4,19 +4,23 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { MotionPathPlugin } from 'gsap/MotionPathPlugin';
 import { ScrollToPlugin } from 'gsap/ScrollToPlugin';
 import { WEDDING, readGuestName } from './config';
-import { buildWorld, type WorldModel } from './world';
+import { PLATES, buildWorld, type WorldModel } from './world';
 import { Scenery, programmeSpot } from './Scenery';
 import { GoldIcon } from './Icons';
+import { Flourish } from './Ornaments';
 import { Petals } from './Petals';
 import { Rsvp } from './Rsvp';
 import { Finale } from './Finale';
 import { addToCalendar, useCountdown } from './util';
 
 gsap.registerPlugin(ScrollTrigger, MotionPathPlugin, ScrollToPlugin);
+// the phone's address bar sliding away must not re-measure the page mid-drive
+ScrollTrigger.config({ ignoreMobileResize: true });
 
 /** The car's resting height on screen (fraction of viewport height). */
 const CAR_Y = 0.68;
 const CAR_W = 0.28;
+const CAR_SRC = '/journey/car-drive.webp';
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 /** Scroll pixels per pixel of road. */
 const SCROLL_PER_PX = 1.5;
@@ -46,10 +50,52 @@ function useViewport() {
   return size;
 }
 
+/** Ticks on its own so the rest of the page never re-renders while the car drives. */
+function Countdown() {
+  const count = useCountdown(WEDDING.date);
+  return (
+    <div data-r className="count">
+      {([
+        ['days', count.d],
+        ['hours', count.h],
+        ['minutes', count.m],
+        ['seconds', count.s],
+      ] as const).map(([label, v], k) => (
+        <div key={label} className="count-unit">
+          {k > 0 && <span className="count-sep" />}
+          <span className="count-num gold-text">{String(v).padStart(2, '0')}</span>
+          <span className="count-label">{label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Load and decode the first scene before the guest can set off; the rest of the road follows. */
+const FIRST_SCENE = [CAR_SRC, PLATES[0].src, PLATES[1].src];
+function useFirstScene() {
+  const [loaded, setLoaded] = useState(0);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const jobs = FIRST_SCENE.map((src) => {
+      const img = new Image();
+      img.src = src;
+      return img.decode().catch(() => {}).then(() => { if (live) setLoaded((n) => n + 1); });
+    });
+    const done = () => { if (live) setReady(true); };
+    Promise.all(jobs).then(done);
+    const giveUp = window.setTimeout(done, 12000); // never trap a guest on a bad connection
+    return () => { live = false; clearTimeout(giveUp); };
+  }, []);
+  return { ready, percent: Math.min(100, Math.round((loaded / FIRST_SCENE.length) * 100)) };
+}
+
 export default function Journey() {
   const { W, vh } = useViewport();
   const m = useMemo<WorldModel>(() => buildWorld(W, vh), [W, vh]);
   const guest = useMemo(readGuestName, []);
+  const { ready, percent } = useFirstScene();
   const [started, setStarted] = useState(false);
   const [playing, setPlaying] = useState(false);
 
@@ -76,14 +122,14 @@ export default function Journey() {
       const miniCar = q('.mini-car')[0] as unknown as SVGGElement;
       const miniPath = q('.mini-road')[0] as unknown as SVGPathElement;
       const miniLen = miniPath.getTotalLength();
-      let stillTimer = 0;
+      let cueTimer = 0;
 
       // Petals thrown to both sides of the road as the car drives
       const trail = q('.car-trail')[0] as HTMLElement;
-      const PETAL_SRC = [0, 1, 3, 4, 5, 6, 7].map((n) => `/journey/petal-${n}.png`);
+      const PETAL_SRC = [0, 1, 3, 4, 5, 6, 7].map((n) => `/journey/petal-${n}.webp`);
       let lastX = 0, lastY = 0, lastSpawn = 0, side = 1;
       const spray = (x: number, y: number, r: number) => {
-        if (rm || !trail || trail.childElementCount > 70) return;
+        if (rm || !trail || trail.childElementCount > 32) return;
         const a = (r * Math.PI) / 180;
         const bx = -Math.sin(a), by = Math.cos(a); // towards the back of the car
         const px = Math.cos(a), py = Math.sin(a);  // to the car's right
@@ -125,7 +171,7 @@ export default function Journey() {
 
       const tl = gsap.timeline({
         defaults: { ease: 'none' },
-        scrollTrigger: { trigger: track.current, start: 'top top', end: 'bottom bottom', scrub: rm ? true : 1.1 },
+        scrollTrigger: { trigger: track.current, start: 'top top', end: 'bottom bottom', scrub: rm ? true : 0.7 },
       });
 
       tl.to(probe, {
@@ -138,7 +184,7 @@ export default function Journey() {
           const r = gsap.getProperty(probe, 'rotation') as number;
           gsap.set(car, { x, y });
           const now = performance.now();
-          if (Math.hypot(x - lastX, y - lastY) > 6 && now - lastSpawn > 55) {
+          if (Math.hypot(x - lastX, y - lastY) > 6 && now - lastSpawn > 90) {
             spray(x, y, r);
             lastSpawn = now;
           }
@@ -149,20 +195,20 @@ export default function Journey() {
           miniCar.setAttribute('transform', `translate(${pt.x} ${pt.y})`);
           el.classList.toggle('past-gate', p > pGarden[0] - 0.004);
           el.classList.toggle('arrived', p > 0.995);
-          car.classList.add('moving');
-          clearTimeout(stillTimer);
-          stillTimer = window.setTimeout(() => car.classList.remove('moving'), 220);
+          // show the way whenever the car has been waiting on the road
+          el.classList.remove('cue');
+          clearTimeout(cueTimer);
+          if (p < 0.985) cueTimer = window.setTimeout(() => el.classList.add('cue'), p < 0.12 ? 700 : 3500);
         },
       }, 0);
 
       const F = 0.016;
-      const blurIn = rm ? {} : { filter: 'blur(10px)' };
       const chapter = (sel: string, a: number, b: number | null) => {
         const box = q(sel)[0];
         if (!box) return;
         const parts = box.querySelectorAll('[data-r]');
         tl.fromTo(box, { autoAlpha: 0 }, { autoAlpha: 1, duration: F * 0.5 }, a);
-        tl.fromTo(parts, { autoAlpha: 0, y: 26, ...blurIn }, { autoAlpha: 1, y: 0, filter: 'blur(0px)', duration: F, stagger: F * 0.35 }, a);
+        tl.fromTo(parts, { autoAlpha: 0, y: 26 }, { autoAlpha: 1, y: 0, duration: F, stagger: F * 0.35 }, a);
         if (b !== null) tl.to(box, { autoAlpha: 0, y: -24, duration: F }, b - F);
       };
 
@@ -198,7 +244,7 @@ export default function Journey() {
       q('[data-stop]').forEach((s, k) => {
         const spot = programmeSpot(m, k);
         const a = m.pAtY(spot.y + vh * 0.5);
-        tl.fromTo(s, { autoAlpha: 0, y: 30, scale: 0.9, ...blurIn }, { autoAlpha: 1, y: 0, scale: 1, filter: 'blur(0px)', duration: F * 1.4 }, a);
+        tl.fromTo(s, { autoAlpha: 0, y: 30, scale: 0.9 }, { autoAlpha: 1, y: 0, scale: 1, duration: F * 1.4 }, a);
         tl.fromTo(s.querySelector('.stop-icon'), { rotation: -90, scale: 0.3 }, { rotation: 0, scale: 1, duration: F * 1.4, ease: 'back.out(2)' }, a);
       });
 
@@ -219,10 +265,24 @@ export default function Journey() {
         animation: gsap.fromTo(q('.stage-dim'), { autoAlpha: 0 }, { autoAlpha: 1, ease: 'none' }),
       });
 
+      // once the reply section covers the road, let the scenery rest
+      ScrollTrigger.create({ trigger: q('.after')[0], start: 'top top', end: 'max', toggleClass: { targets: el, className: 'road-hidden' } });
+
       tl.progress(0.0001).progress(0);
+      return () => clearTimeout(cueTimer);
     }, el);
     ScrollTrigger.refresh();
-    return () => ctx.revert();
+
+    // Only scenery near the screen is painted and animated
+    const io = new IntersectionObserver(
+      (es) => es.forEach((e) => e.target.classList.toggle('off', !e.isIntersecting)),
+      { rootMargin: '25% 0px' },
+    );
+    el.querySelectorAll('.fx-layer > *:not([data-stop]):not([data-monument])').forEach((n) => io.observe(n));
+    return () => {
+      io.disconnect();
+      ctx.revert();
+    };
   }, [m, vh, W]);
 
   /* ------------------------------------------------------------------ */
@@ -255,7 +315,7 @@ export default function Journey() {
   }, []);
 
   const begin = () => {
-    if (started) return;
+    if (started || !ready) return;
     setStarted(true);
     fadeMusic(0.4, 4);
     const el = root.current!;
@@ -270,7 +330,7 @@ export default function Journey() {
         el.classList.add('started');
         ScrollTrigger.refresh();
         // ease the car forward through the open gates
-        gsap.to(window, { scrollTo: scrollForP(m.pAt(0, 0.3)), duration: rm ? 0 : 3.2, ease: 'power1.inOut' });
+        gsap.to(window, { scrollTo: { y: scrollForP(m.pAt(0, 0.3)), autoKill: true }, duration: rm ? 0 : 3.2, ease: 'power1.inOut' });
       }, rm ? 0.3 : 2.4);
   };
 
@@ -282,25 +342,28 @@ export default function Journey() {
           ? 0
           : scrollForP(marks.current[target]);
     const dist = Math.abs(window.scrollY - y);
-    gsap.to(window, { overwrite: true, scrollTo: y, duration: reducedMotion() ? 0 : Math.min(4, Math.max(1.2, dist / 2600)), ease: 'power2.inOut' });
+    gsap.to(window, { overwrite: true, scrollTo: { y, autoKill: true }, duration: reducedMotion() ? 0 : Math.min(4, Math.max(1.2, dist / 2600)), ease: 'power2.inOut' });
   };
 
-  const count = useCountdown(WEDDING.date);
   const { day, month, year } = WEDDING.dateParts;
   const digits = (day + month + year).split('');
   const ceremonyTime = new Date(WEDDING.date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Colombo' }).replace(':', '.');
 
   return (
-    <div className="jr" ref={root} style={{ ['--W' as string]: `${W}px`, ['--vh' as string]: `${vh}px` }}>
+    <div className="jr" ref={root} data-ready={ready} style={{ ['--W' as string]: `${W}px`, ['--vh' as string]: `${vh}px` }}>
       <div className="stage" aria-hidden={false}>
         <div className="world" style={{ height: m.height }}>
-          <Scenery m={m} />
+          <Scenery m={m} all={ready} />
           <div className="car-probe" />
           <div className="car-trail" aria-hidden />
           <div className="car" style={{ width: W * CAR_W, height: W * CAR_W * (1448 / 641), marginLeft: (-W * CAR_W) / 2, marginTop: (-W * CAR_W * (1448 / 641)) / 2 }}>
             <div className="car-body">
-              <img src="/journey/wedding-car-2.png" alt={`${WEDDING.groom} and ${WEDDING.bride} in their wedding car`} draggable={false} />
-              
+              <img src={CAR_SRC} alt={`${WEDDING.groom} and ${WEDDING.bride} in their wedding car`} draggable={false} />
+              <svg className="road-arrows" viewBox="0 0 60 90" aria-hidden>
+                <path d="M12 82 30 66l18 16" />
+                <path d="M12 54 30 38l18 16" />
+                <path d="M12 26 30 10l18 16" />
+              </svg>
             </div>
           </div>
         </div>
@@ -332,8 +395,12 @@ export default function Journey() {
         </div>
 
         <div className="scroll-cue" aria-hidden>
-          <span>Scroll to begin the journey</span>
-          <i />
+          <svg width="22" height="30" viewBox="0 0 22 30" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="4" y="1.5" width="14" height="27" rx="7" className="cue-body" />
+            <circle cx="11" cy="20" r="2.4" fill="currentColor" stroke="none" className="cue-dot" />
+          </svg>
+          <span className="cue-touch">Swipe up to drive</span>
+          <span className="cue-mouse">Scroll down to drive</span>
         </div>
 
         {/* Chapter One */}
@@ -373,20 +440,7 @@ export default function Journey() {
         <section className="chapter ch-count veil-top" aria-label="Countdown">
           <p data-r className="kicker">Until Forever</p>
           <div data-r className="flourish-line" aria-hidden><i /><span>❦</span><i /></div>
-          <div data-r className="count">
-            {([
-              ['days', count.d],
-              ['hours', count.h],
-              ['minutes', count.m],
-              ['seconds', count.s],
-            ] as const).map(([label, v], k) => (
-              <div key={label} className="count-unit">
-                {k > 0 && <span className="count-sep" />}
-                <span className="count-num gold-text">{String(v).padStart(2, '0')}</span>
-                <span className="count-label">{label}</span>
-              </div>
-            ))}
-          </div>
+          <Countdown />
           <div className="details">
             {([
               ['calendar', 'The Date', `${day} ${MONTHS[Number(month) - 1]} ${year}`],
@@ -411,7 +465,7 @@ export default function Journey() {
             <span className="corner br" />
             <p className="kicker">With love, we invite</p>
             <p className="guest-name script gold-text">{guest}</p>
-            <img className="card-flourish" src="/journey/flourish.png" alt="" />
+            <Flourish className="card-flourish" />
             <p className="card-text">{WEDDING.guestMessage}</p>
             <p className="card-sign">
               {WEDDING.groom} &amp; {WEDDING.bride}
@@ -492,8 +546,8 @@ export default function Journey() {
             <span>{WEDDING.bride}</span>
           </h1>
         </div>
-        <button type="button" className="begin" onClick={begin}>
-          Begin Our Journey
+        <button type="button" className="begin" onClick={begin} disabled={!ready} style={{ ['--load' as string]: `${percent}%` }}>
+          {ready ? 'Begin Our Journey' : 'Preparing the road…'}
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
             <path d="M3 12h17m-7-7 7 7-7 7" />
           </svg>
